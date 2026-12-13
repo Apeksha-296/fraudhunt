@@ -1,0 +1,1 @@
+"""FraudHunt application package."""

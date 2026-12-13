@@ -1,0 +1,16 @@
+fastapi>=0.115.0
+uvicorn>=0.34.0
+pydantic>=2.10.0
+python-multipart>=0.0.18
+python-dotenv>=1.0.1
+httpx>=0.28.0
+pillow>=11.0.0
+numpy>=2.0.0
+opencv-python-headless>=4.10.0
+rapidocr-onnxruntime>=1.2.3
+onnxruntime>=1.20.0
+pypdf>=6.0.0
+pypdfium2>=5.0.0
+python-docx>=1.1.0
+phonenumbers>=8.13.0
+fpdf2>=2.8.0

@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: fraudhunt
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: fraudhunt-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: FRAUDHUNT_ENV
+        value: production
+      - key: FRAUDHUNT_DB_PATH
+        value: /var/data/fraudhunt.db
+      - key: OLLAMA_HOST
+        value: http://127.0.0.1:11434
