@@ -132,7 +132,7 @@ Open **http://127.0.0.1:8000** in your browser.
 ### Option A — Deploy on Vercel (Zero Config)
 1. Push this repository to **GitHub**.
 2. Go to **https://vercel.com/new**, import your GitHub repository, and click **Deploy**.
-3. `vercel.json` + `api/index.py` automatically serve `/static/*` from `frontend/` and route API/SPA traffic to FastAPI using lightweight `requirements.txt` (< 250 MB limit) and `/tmp/fraudhunt.db` for ephemeral serverless state.
+3. Vercel detects the FastAPI app in `app/main.py`; FastAPI serves both the API and `frontend/` assets. The database uses `/tmp/fraudhunt.db`, so its contents are ephemeral on serverless deployments.
 4. *(Optional)* In Vercel Project Settings → Environment Variables, set `GEMINI_API_KEY`, `OPENAI_API_KEY`, `VIRUSTOTAL_API_KEY`, or `GOOGLE_SAFE_BROWSING_API_KEY` (local `Ollama` cannot run inside Vercel serverless containers).
 
 ### Option B — Deploy Full OCR + OpenCV Stack (Docker / Render)
