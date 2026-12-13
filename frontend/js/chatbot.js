@@ -181,7 +181,7 @@ function wireChatPane(container, conv, messages, state, actions, reloadFn) {
       aBubble.className = "chat-bubble assistant";
       aBubble.innerHTML = `
         <div class="chat-msg-meta"><strong class="stream-model-tag">FraudHunt AI</strong><span>Live</span></div>
-        <div class="chat-msg-body chat-streaming">Thinking with local Ollama AI...</div>
+        <div class="chat-msg-body chat-streaming">Thinking with Ollama AI...</div>
       `;
       msgContainer.appendChild(aBubble);
       msgContainer.scrollTop = msgContainer.scrollHeight;
@@ -215,7 +215,7 @@ function wireChatPane(container, conv, messages, state, actions, reloadFn) {
             } else if (ev.type === "error") {
               aBubble.classList.add("error");
               bodyEl.classList.remove("chat-streaming");
-              bodyEl.textContent = ev.error || "Local Ollama service error.";
+              bodyEl.textContent = ev.error || "Ollama service error.";
               actions.toast(ev.error || "Ollama unavailable.");
             }
           }
@@ -305,7 +305,7 @@ export async function renderChatPage(root, convIdFromRoute, state, actions) {
           <div class="chat-topbar">
             <div style="min-width:0;">
               <strong id="active-chat-title">${esc(conv.title)}</strong>
-              <div class="small muted">Real local Ollama inference • Never fabricates AI answers when offline</div>
+              <div class="small muted">Connected Ollama inference • Never fabricates AI answers when offline</div>
             </div>
             <div class="flex-wrap">
               <select class="select chat-lang-select" style="padding:6px 10px;width:auto;" aria-label="Assistant language">
@@ -406,7 +406,7 @@ export async function renderWidgetChat(widgetBody, contextPill, state, actions) 
     if (contextPill) {
       contextPill.textContent = conv.linked_scan_id
         ? `Context: Scan ${conv.linked_scan_id}`
-        : "Connected to local Ollama";
+        : "Connected to Ollama";
     }
 
     widgetBody.innerHTML = `

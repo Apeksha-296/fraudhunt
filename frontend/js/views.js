@@ -188,11 +188,11 @@ export async function renderHomeView(root, state, actions) {
         <div>
           <div class="hero-pill">
             <span>AI Fraud Defense</span>
-            <span id="ollama-hero-badge" class="badge badge-neutral">Checking Local AI...</span>
+            <span id="ollama-hero-badge" class="badge badge-neutral">Checking Ollama...</span>
           </div>
           <h1 class="hero-title">Detect &amp; Prevent Fraud <span>Instantly.</span></h1>
           <p class="hero-sub">
-            Scan suspicious links, texts, emails, screenshots, PDFs, phone numbers, QR codes, and videos with offline OCR and local AI.
+            Scan suspicious links, texts, emails, screenshots, PDFs, phone numbers, QR codes, and videos with offline OCR and Ollama AI.
           </p>
           <div class="flex-wrap">
             <a href="#/chat" class="btn btn-primary btn-sm">Open FraudHunt AI</a>
@@ -607,14 +607,14 @@ export async function renderResultView(root, scanId, state, actions) {
     actions.openChatWithScan(scan);
   });
 
-  // Stream live local Ollama insight asynchronously if not already Ollama-synthesized
+  // Stream live Ollama insight asynchronously if not already Ollama-synthesized
   if (scan.saved_to_history && !String(scan.analysis_mode || "").includes("ollama")) {
     const aiStatusEl = root.querySelector("#scan-ai-status");
     const explEl = root.querySelector("#scan-explanation-text");
     const modeBadge = root.querySelector("#scan-mode-badge");
     let streamed = "";
     if (aiStatusEl) {
-      aiStatusEl.textContent = "Streaming live local AI explanation...";
+      aiStatusEl.textContent = "Streaming live Ollama AI explanation...";
       aiStatusEl.classList.remove("hidden");
     }
     api.streamScanInsight(scan.id, (ev) => {
@@ -1119,7 +1119,7 @@ export async function renderReportView(root, state, actions) {
 
 /* ==================== SETTINGS & OLLAMA VIEW ==================== */
 export async function renderSettingsView(root, state, actions) {
-  root.innerHTML = `<div class="card"><div class="loading-banner"><span class="radar-dot"></span><strong>Loading settings &amp; detecting local Ollama...</strong></div></div>`;
+  root.innerHTML = `<div class="card"><div class="loading-banner"><span class="radar-dot"></span><strong>Loading settings &amp; checking Ollama...</strong></div></div>`;
   try {
     const [cfg, health] = await Promise.all([api.getSettings(), api.health()]);
     const caps = health.capabilities || {};
@@ -1157,8 +1157,8 @@ export async function renderSettingsView(root, state, actions) {
     root.innerHTML = `
       <div class="page-header">
         <div>
-          <h1>Settings, Local Ollama AI &amp; Privacy</h1>
-          <div class="small muted">Manage appearance, privacy controls, and permission-gated local Ollama models.</div>
+          <h1>Settings, Ollama AI &amp; Privacy</h1>
+          <div class="small muted">Manage appearance and privacy, and check the configured Ollama service.</div>
         </div>
       </div>
 
@@ -1180,8 +1180,8 @@ export async function renderSettingsView(root, state, actions) {
 
           <div class="setting-row">
             <div>
-              <strong>Use Local Ollama AI When Available</strong>
-              <div class="small muted">Enrich text, image, and video frame explanations locally without sending data to the cloud.</div>
+              <strong>Use Ollama AI When Available</strong>
+              <div class="small muted">Enrich scan and chat responses using the configured local or hosted Ollama service.</div>
             </div>
             <label class="switch">
               <input id="set-ollama" type="checkbox" />
@@ -1224,7 +1224,7 @@ export async function renderSettingsView(root, state, actions) {
         </section>
 
         <section class="card">
-          <h2 style="margin-top:0;font-size:1.1rem;">Local Ollama 5-State Diagnostics &amp; Models</h2>
+          <h2 style="margin-top:0;font-size:1.1rem;">Ollama Service Diagnostics &amp; Models</h2>
           <div class="flex-wrap" style="margin-bottom:10px;">
             <span class="badge ${ol.service_running ? "risk-LOW" : "risk-CRITICAL"}">
               1. Service: ${ol.service_running ? `Running v${escapeHtml(ol.version || "")}` : "Offline"}
@@ -1242,6 +1242,9 @@ export async function renderSettingsView(root, state, actions) {
           <div class="small muted" style="margin-bottom:12px;">
             Status: <strong>${escapeHtml(ol.state_label || "Checking...")}</strong>
             <button id="test-ollama-btn" class="btn btn-secondary btn-sm" type="button" style="margin-left:8px;" ${ol.service_running && ol.has_any_model ? "" : "disabled"}>Test Live Inference</button>
+          </div>
+          <div class="small muted" style="margin-bottom:12px;">
+            Endpoint: <code>${escapeHtml(ol.host || "Not configured")}</code>. Set its URL and credentials in the hosting environment.
           </div>
           <div id="ollama-test-output" class="code-box hidden" style="margin-bottom:12px;"></div>
 
@@ -1334,8 +1337,8 @@ export async function renderSettingsView(root, state, actions) {
         const model = btn.dataset.model;
         const size = btn.dataset.size;
         actions.confirm(
-          `Install Local Ollama Model '${model}'?`,
-          `This will ask your local Ollama server to download '${model}' (${size}). Continue only if you want to store this model locally.`,
+          `Install Ollama Model '${model}'?`,
+          `This will ask the configured Ollama server to download '${model}' (${size}). Continue only if you want to store this model on that server.`,
           async () => {
             btn.disabled = true;
             btn.textContent = "Downloading...";

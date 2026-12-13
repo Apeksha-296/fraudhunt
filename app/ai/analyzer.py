@@ -103,7 +103,7 @@ def _call_llm(
     use_ollama: bool = True,
     preferred_text_model: str = "",
 ) -> tuple[str | None, dict[str, Any] | None]:
-    """Try Local Ollama (when installed & running), then optional Gemini / OpenAI."""
+    """Try the configured Ollama service, then optional Gemini / OpenAI."""
     if use_ollama:
         ollama_status = inspect_ollama(preferred_text=preferred_text_model)
         model_name = ollama_status.get("selected_text_model", "")
@@ -162,7 +162,7 @@ def synthesize_risk_analysis(
     preferred_text_model: str = "",
 ) -> dict[str, Any]:
     """
-    Combine deterministic heuristic/threat-intel signals with Local Ollama or Cloud AI explanation.
+    Combine deterministic heuristic/threat-intel signals with Ollama or cloud AI explanation.
     Falls back cleanly to deterministic rule-based synthesis if no AI model is available.
     """
     scan_type = detection["scan_type"]

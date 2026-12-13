@@ -119,21 +119,21 @@ def _build_ollama_context_and_check(
     if not app_cfg.get("use_local_ollama", True):
         return (
             None, None, None, "ollama_disabled_in_settings",
-            "Local Ollama integration is disabled in Settings. Enable 'Use Local Ollama AI' to chat with FraudHunt AI.",
+            "Ollama integration is disabled in Settings. Enable 'Use Ollama AI' to chat with FraudHunt AI.",
         )
 
     status = inspect_ollama(preferred_text=str(app_cfg.get("ollama_text_model") or ""))
     if not status["service_running"]:
         return (
             None, None, None, status.get("error") or "service_unavailable",
-            "Local Ollama service is currently unavailable. Please start Ollama (http://localhost:11434) and click Regenerate.",
+            "The configured Ollama service is currently unavailable. Check its server connection and click Regenerate.",
         )
 
     model_name = status.get("selected_text_model", "")
     if not model_name:
         return (
             None, None, None, "no_models_installed",
-            "Ollama is running, but no local LLM model is installed yet. Install llama3.2:1b in Settings first.",
+            "Ollama is running, but no model is available. Install a model on the server or select an available model in Settings.",
         )
 
     return ollama_messages, status["host"], model_name, None, None

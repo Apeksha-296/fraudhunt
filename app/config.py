@@ -39,8 +39,13 @@ class Settings:
     max_fetch_bytes: int = 512 * 1024  # 512 KB cap for safe website inspection
     fetch_timeout_seconds: float = 3.0
 
-    # Local Ollama settings
+    # Local or remote Ollama settings (credentials remain server-side)
     ollama_host: str = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434").strip().rstrip("/")
+    ollama_api_key: str = os.getenv("OLLAMA_API_KEY", "").strip()
+    ollama_basic_auth_user: str = os.getenv("OLLAMA_BASIC_AUTH_USER", "")
+    ollama_basic_auth_password: str = os.getenv("OLLAMA_BASIC_AUTH_PASSWORD", "")
+    ollama_cf_access_client_id: str = os.getenv("OLLAMA_CF_ACCESS_CLIENT_ID", "").strip()
+    ollama_cf_access_client_secret: str = os.getenv("OLLAMA_CF_ACCESS_CLIENT_SECRET", "").strip()
     ollama_text_model: str = os.getenv("OLLAMA_TEXT_MODEL", "").strip()
     ollama_vision_model: str = os.getenv("OLLAMA_VISION_MODEL", "").strip()
 

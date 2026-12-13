@@ -18,7 +18,7 @@ async function request(path, options = {}, timeoutMs = 40000) {
     return data;
   } catch (err) {
     if (err.name === "AbortError") {
-      throw new Error("Request took too long. Local AI may still be warming up—please try again.");
+      throw new Error("Request took too long. The Ollama service may still be responding—please try again.");
     }
     throw err;
   } finally {

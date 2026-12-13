@@ -629,7 +629,7 @@ def get_scan(scan_id: str) -> dict[str, Any]:
 
 @router.get("/scans/{scan_id}/ai-insight")
 def stream_scan_ai_insight(scan_id: str) -> StreamingResponse:
-    """Stream concise local Ollama plain-language insight asynchronously for instant-mode scans."""
+    """Stream concise Ollama plain-language insight asynchronously for instant-mode scans."""
     import json
     from app.ai.ollama_client import ollama_chat_stream
 

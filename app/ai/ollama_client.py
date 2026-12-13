@@ -1,4 +1,4 @@
-"""Local Ollama Auto-Detection, 5-State Diagnostics, Chat & Structured JSON Client."""
+"""Ollama service diagnostics, chat, and structured JSON client."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import base64
 import json
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -22,6 +23,42 @@ _OLLAMA_CACHE: dict[str, Any] = {
 _LAST_INFERENCE_CHECK: dict[str, Any] = {"ok": None, "model": None, "ts": 0.0, "error": None}
 
 VISION_MODEL_HINTS = ("vision", "llava", "moondream", "minicpm-v", "bakllava", "qwen2-vl", "qwen2.5vl", "gemma3")
+
+
+def _request_headers() -> dict[str, str]:
+    """Return server-side auth headers for Ollama Cloud or a protected remote server."""
+    headers: dict[str, str] = {}
+    if settings.ollama_api_key:
+        headers["Authorization"] = f"Bearer {settings.ollama_api_key}"
+    elif settings.ollama_basic_auth_user or settings.ollama_basic_auth_password:
+        raw_credentials = f"{settings.ollama_basic_auth_user}:{settings.ollama_basic_auth_password}"
+        encoded = base64.b64encode(raw_credentials.encode("utf-8")).decode("ascii")
+        headers["Authorization"] = f"Basic {encoded}"
+    if settings.ollama_cf_access_client_id and settings.ollama_cf_access_client_secret:
+        headers["CF-Access-Client-Id"] = settings.ollama_cf_access_client_id
+        headers["CF-Access-Client-Secret"] = settings.ollama_cf_access_client_secret
+    return headers
+
+
+def _is_ollama_cloud(host: str | None = None) -> bool:
+    hostname = urlparse(host or settings.ollama_host).hostname
+    return hostname in {"ollama.com", "www.ollama.com"}
+
+
+def _parse_model_json(raw_text: str) -> dict[str, Any] | None:
+    """Parse JSON output, allowing a cloud model to wrap the object in prose or fences."""
+    try:
+        data = json.loads(raw_text)
+        return data if isinstance(data, dict) else None
+    except json.JSONDecodeError:
+        start = raw_text.find("{")
+        if start < 0:
+            return None
+        try:
+            data, _ = json.JSONDecoder().raw_decode(raw_text[start:])
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            return None
 
 RECOMMENDED_MODELS: list[dict[str, str]] = [
     {
@@ -98,27 +135,28 @@ def inspect_ollama(preferred_text: str = "", preferred_vision: str = "", force_r
 
         for host in candidate_hosts:
             try:
-                resp = httpx.get(f"{host}/api/tags", timeout=0.8)
+                resp = httpx.get(f"{host}/api/tags", headers=_request_headers(), timeout=3.0)
                 resp.raise_for_status()
                 raw_models = resp.json().get("models", [])
                 active_host = host
                 error = None
-                try:
-                    ps_resp = httpx.get(f"{host}/api/ps", timeout=0.8)
-                    if ps_resp.status_code == 200:
-                        loaded_models = [
-                            str(m.get("name", "")).strip()
-                            for m in ps_resp.json().get("models", [])
-                            if m.get("name")
-                        ]
-                except Exception:
-                    pass
-                try:
-                    ver_resp = httpx.get(f"{host}/api/version", timeout=0.6)
-                    if ver_resp.status_code == 200:
-                        version = ver_resp.json().get("version")
-                except Exception:
-                    pass
+                if not _is_ollama_cloud(host):
+                    try:
+                        ps_resp = httpx.get(f"{host}/api/ps", headers=_request_headers(), timeout=1.5)
+                        if ps_resp.status_code == 200:
+                            loaded_models = [
+                                str(m.get("name", "")).strip()
+                                for m in ps_resp.json().get("models", [])
+                                if m.get("name")
+                            ]
+                    except Exception:
+                        pass
+                    try:
+                        ver_resp = httpx.get(f"{host}/api/version", headers=_request_headers(), timeout=1.5)
+                        if ver_resp.status_code == 200:
+                            version = ver_resp.json().get("version")
+                    except Exception:
+                        pass
                 break
             except httpx.ConnectTimeout as exc:
                 error = f"{type(exc).__name__}: {exc}"
@@ -144,7 +182,8 @@ def inspect_ollama(preferred_text: str = "", preferred_vision: str = "", force_r
         if not name:
             continue
         details = m.get("details") or {}
-        is_vision = _is_vision_model(name, details)
+        capabilities = {str(item).lower() for item in (m.get("capabilities") or [])}
+        is_vision = _is_vision_model(name, details) or "vision" in capabilities
         size_bytes = int(m.get("size") or 0)
         installed_models.append({
             "name": name,
@@ -211,7 +250,11 @@ def inspect_ollama(preferred_text: str = "", preferred_vision: str = "", force_r
         state_code = "model_installed"
         state_label = f"Model installed & ready on demand ({selected_text})"
 
-    suggestions = [{**rec, "installed": rec["name"] in installed_names} for rec in RECOMMENDED_MODELS]
+    suggestions = (
+        []
+        if _is_ollama_cloud()
+        else [{**rec, "installed": rec["name"] in installed_names} for rec in RECOMMENDED_MODELS]
+    )
 
     return {
         "running": service_running,
@@ -238,6 +281,8 @@ def inspect_ollama(preferred_text: str = "", preferred_vision: str = "", force_r
 
 def pull_ollama_model(model_name: str, confirm_permission: bool = False) -> dict[str, Any]:
     """Pull an Ollama model ONLY when the user explicitly grants permission."""
+    if _is_ollama_cloud():
+        raise ValueError("Ollama Cloud models are selected directly; they do not need to be pulled here.")
     if not confirm_permission:
         raise PermissionError("Explicit user permission is required before downloading an Ollama model.")
 
@@ -248,7 +293,7 @@ def pull_ollama_model(model_name: str, confirm_permission: bool = False) -> dict
 
     status = inspect_ollama(force_refresh=True)
     if not status["running"]:
-        raise RuntimeError("Local Ollama service is not running. Start Ollama first.")
+        raise RuntimeError("Ollama service is not reachable.")
 
     resp = httpx.post(
         f"{status['host']}/api/pull",
@@ -267,28 +312,53 @@ def ollama_generate_json(
     image_bytes: bytes | None = None,
     timeout: float = 16.0,
 ) -> dict[str, Any] | None:
-    """Invoke a local Ollama model with fast compact structured JSON output and warm keep-alive."""
+    """Invoke Ollama for compact structured JSON, with a prompt-based cloud fallback."""
     if not model_name or not host:
         return None
 
-    payload: dict[str, Any] = {
-        "model": model_name,
-        "prompt": prompt,
-        "stream": False,
-        "format": "json",
-        "keep_alive": "20m",
-        "options": {"temperature": 0.15, "num_predict": 160, "num_ctx": 1536},
-    }
-    if image_bytes:
-        payload["images"] = [base64.b64encode(image_bytes).decode("ascii")]
-
     try:
-        resp = httpx.post(f"{host}/api/generate", json=payload, timeout=timeout)
-        resp.raise_for_status()
-        raw_text = resp.json().get("response", "").strip()
+        if _is_ollama_cloud(host):
+            content = prompt + "\n\nReturn one valid JSON object only. Do not use markdown fences or add prose."
+            message: dict[str, Any] = {"role": "user", "content": content}
+            if image_bytes:
+                message["images"] = [base64.b64encode(image_bytes).decode("ascii")]
+            resp = httpx.post(
+                f"{host}/api/chat",
+                headers=_request_headers(),
+                json={
+                    "model": model_name,
+                    "messages": [message],
+                    "stream": False,
+                    "options": {"temperature": 0.15, "num_predict": 240},
+                },
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            raw_text = str((resp.json().get("message") or {}).get("content") or "").strip()
+        else:
+            payload: dict[str, Any] = {
+                "model": model_name,
+                "prompt": prompt,
+                "stream": False,
+                "format": "json",
+                "keep_alive": "20m",
+                "options": {"temperature": 0.15, "num_predict": 160, "num_ctx": 1536},
+            }
+            if image_bytes:
+                payload["images"] = [base64.b64encode(image_bytes).decode("ascii")]
+            resp = httpx.post(
+                f"{host}/api/generate",
+                headers=_request_headers(),
+                json=payload,
+                timeout=timeout,
+            )
+            resp.raise_for_status()
+            raw_text = str(resp.json().get("response") or "").strip()
         if not raw_text:
             return None
-        data = json.loads(raw_text)
+        data = _parse_model_json(raw_text)
+        if data is None:
+            return None
         _LAST_INFERENCE_CHECK.update({"ok": True, "model": model_name, "ts": time.monotonic(), "error": None})
         invalidate_ollama_cache()
         return data
@@ -304,17 +374,18 @@ def ollama_chat(
     timeout: float = 65.0,
 ) -> tuple[str | None, str | None]:
     """
-    Send a multi-turn chat conversation to local Ollama `/api/chat`.
+    Send a multi-turn chat conversation to the configured Ollama API endpoint.
     Returns (assistant_text, error_message). Never returns fabricated responses on failure.
     """
     if not host:
-        return None, "Local Ollama service is not reachable."
+        return None, "Ollama service is not reachable."
     if not model_name:
         return None, "No Ollama model is installed or selected."
 
     try:
         resp = httpx.post(
             f"{host}/api/chat",
+            headers=_request_headers(),
             json={
                 "model": model_name,
                 "messages": messages,
@@ -353,13 +424,14 @@ def ollama_chat_stream(
 ):
     """Stream concise response tokens live from local Ollama `/api/chat`."""
     if not host or not model_name:
-        yield {"error": "Local Ollama service or model is unavailable."}
+        yield {"error": "Ollama service or model is unavailable."}
         return
 
     try:
         with httpx.stream(
             "POST",
             f"{host}/api/chat",
+            headers=_request_headers(),
             json={
                 "model": model_name,
                 "messages": messages,
@@ -393,12 +465,15 @@ def ollama_chat_stream(
 
 def warmup_ollama_model(preferred_text: str = "") -> None:
     """Quietly pre-load the selected Ollama text model into RAM so first request replies quickly."""
+    if _is_ollama_cloud():
+        return
     try:
         status = inspect_ollama(preferred_text=preferred_text, force_refresh=True)
         model = status.get("selected_text_model", "")
         if status["running"] and model and not status.get("model_loaded"):
             httpx.post(
                 f"{status['host']}/api/generate",
+                headers=_request_headers(),
                 json={"model": model, "prompt": "", "keep_alive": "20m", "stream": False},
                 timeout=25.0,
             )
@@ -422,7 +497,7 @@ def test_ollama_inference(preferred_text: str = "") -> dict[str, Any]:
 
     t0 = time.perf_counter()
     reply, err = ollama_chat(
-        messages=[{"role": "user", "content": "Reply in one short sentence: confirm FraudHunt local AI is ready."}],
+        messages=[{"role": "user", "content": "Reply in one short sentence: confirm FraudHunt Ollama AI is ready."}],
         model_name=model,
         host=status["host"],
         timeout=35.0,
