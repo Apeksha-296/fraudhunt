@@ -86,8 +86,9 @@ fraudhunt/
 ### 1. Python Dependencies
 ```powershell
 cd C:\Users\ngo\.gemini\antigravity\scratch\fraudhunt
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -r requirements-local.txt
 ```
+*(Core web/API/PDF/DOCX/Email dependencies live in `requirements.txt` so cloud serverless deployments stay lightweight; `requirements-local.txt` adds offline `RapidOCR` + `pypdfium2` + `OpenCV` for desktop and Docker environments.)*
 
 ### 2. Local Ollama AI Setup
 1. Install Ollama Desktop (tested on `0.40.18`, API at `http://localhost:11434`).
@@ -104,7 +105,7 @@ python -m pip install -r requirements.txt
    ```
 
 ### 3. OCR & Optional Binary Setup
-- **Offline RapidOCR + Scanned PDF OCR:** Works automatically once `requirements.txt` (`rapidocr-onnxruntime`, `onnxruntime`, `pypdfium2`) is installed.
+- **Offline RapidOCR + Scanned PDF OCR:** Works automatically once `requirements-local.txt` (`rapidocr-onnxruntime`, `onnxruntime`, `pypdfium2`) is installed.
 - **Optional Tesseract Fallback (Windows):**
   ```powershell
   winget install UB-Mannheim.TesseractOCR
@@ -116,13 +117,26 @@ python -m pip install -r requirements.txt
 
 ---
 
-## Running FraudHunt
+## Running FraudHunt Locally
 
 ```powershell
 cd C:\Users\ngo\.gemini\antigravity\scratch\fraudhunt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 Open **http://127.0.0.1:8000** in your browser.
+
+---
+
+## Deploying to Vercel / Render / Docker
+
+### Option A — Deploy on Vercel (Zero Config)
+1. Push this repository to **GitHub**.
+2. Go to **https://vercel.com/new**, import your GitHub repository, and click **Deploy**.
+3. `vercel.json` + `api/index.py` automatically serve `/static/*` from `frontend/` and route API/SPA traffic to FastAPI using lightweight `requirements.txt` (< 250 MB limit) and `/tmp/fraudhunt.db` for ephemeral serverless state.
+4. *(Optional)* In Vercel Project Settings → Environment Variables, set `GEMINI_API_KEY`, `OPENAI_API_KEY`, `VIRUSTOTAL_API_KEY`, or `GOOGLE_SAFE_BROWSING_API_KEY` (local `Ollama` cannot run inside Vercel serverless containers).
+
+### Option B — Deploy Full OCR + OpenCV Stack (Docker / Render)
+Use `Dockerfile` or `render.yaml` to run the complete stack including offline RapidOCR, scanned PDF rendering, and OpenCV video/QR inspection with persistent SQLite storage.
 
 ---
 

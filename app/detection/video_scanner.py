@@ -7,8 +7,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
+try:
+    import cv2
+    import numpy as np
+except Exception:  # pragma: no cover - optional in serverless deploy
+    cv2 = None  # type: ignore[assignment]
+    np = None  # type: ignore[assignment]
 
 from app.ai.ollama_client import inspect_ollama, ollama_generate_json
 from app.config import settings
@@ -78,122 +82,127 @@ def analyze_video(
             "source": "video_metadata",
         })
 
-    # 2. Extract keyframes and compute forensic metrics via OpenCV
+    # 2. Extract keyframes and compute forensic metrics via OpenCV (when installed)
     tmp_path: Path | None = None
     frame_meta: dict[str, Any] = {}
     best_frame_jpeg: bytes | None = None
 
-    try:
-        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
-            tmp.write(file_bytes)
-            tmp_path = Path(tmp.name)
-
-        cap = cv2.VideoCapture(str(tmp_path))
-        if not cap.isOpened():
-            raise ValueError("Could not decode video stream safely.")
-
-        fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
-        frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
-        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
-        duration_sec = round(frame_count / fps, 2) if fps > 0 and frame_count > 0 else 0.0
-
-        frame_meta = {
-            "width": width,
-            "height": height,
-            "fps": round(fps, 2),
-            "frame_count": frame_count,
-            "duration_seconds": duration_sec,
-            "frame_extractor": "ffmpeg+opencv" if shutil.which("ffmpeg") else "opencv",
-        }
-
-        sample_indices = (
-            sorted({int(i * (frame_count - 1) / 7) for i in range(8)})
-            if frame_count >= 8
-            else list(range(max(1, min(frame_count, 8))))
+    if cv2 is None or np is None:
+        frame_meta["sampled_frames"] = 0
+        frame_meta["frame_extractor"] = "metadata_only"
+        unavailable_data.append(
+            "OpenCV keyframe decoder is not installed in this cloud environment; inspected container magic bytes, metadata markers, and supplied context."
         )
+    else:
+        try:
+            with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+                tmp.write(file_bytes)
+                tmp_path = Path(tmp.name)
 
-        center_sharpness: list[float] = []
-        border_sharpness: list[float] = []
-        frame_hist_deltas: list[float] = []
-        prev_gray: np.ndarray | None = None
-        best_sharp_val = -1.0
+            cap = cv2.VideoCapture(str(tmp_path))
+            if not cap.isOpened():
+                raise ValueError("Could not decode video stream safely.")
 
-        for idx in sample_indices:
-            if frame_count > 0:
-                cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
-            ok, frame = cap.read()
-            if not ok or frame is None:
-                continue
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+            frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+            duration_sec = round(frame_count / fps, 2) if fps > 0 and frame_count > 0 else 0.0
 
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            h, w = gray.shape
-            y1, y2 = int(h * 0.25), int(h * 0.75)
-            x1, x2 = int(w * 0.25), int(w * 0.75)
-            center = gray[y1:y2, x1:x2]
+            frame_meta = {
+                "width": width,
+                "height": height,
+                "fps": round(fps, 2),
+                "frame_count": frame_count,
+                "duration_seconds": duration_sec,
+                "frame_extractor": "ffmpeg+opencv" if shutil.which("ffmpeg") else "opencv",
+            }
 
-            lap_center = float(cv2.Laplacian(center, cv2.CV_64F).var()) if center.size else 0.0
-            lap_full = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-            center_sharpness.append(lap_center)
-            border_sharpness.append(max(0.1, lap_full))
+            sample_indices = (
+                sorted({int(i * (frame_count - 1) / 7) for i in range(8)})
+                if frame_count >= 8
+                else list(range(max(1, min(frame_count, 8))))
+            )
 
-            if lap_full > best_sharp_val:
-                best_sharp_val = lap_full
-                ok_enc, enc_buf = cv2.imencode(".jpg", frame)
-                if ok_enc:
-                    best_frame_jpeg = enc_buf.tobytes()
+            center_sharpness: list[float] = []
+            border_sharpness: list[float] = []
+            frame_hist_deltas: list[float] = []
+            prev_gray: Any = None
+            best_sharp_val = -1.0
 
-            if prev_gray is not None and prev_gray.shape == gray.shape:
-                diff = float(np.mean(np.abs(gray.astype(np.float32) - prev_gray.astype(np.float32))))
-                frame_hist_deltas.append(diff)
-            prev_gray = gray
+            for idx in sample_indices:
+                if frame_count > 0:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+                ok, frame = cap.read()
+                if not ok or frame is None:
+                    continue
 
-        cap.release()
+                gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                h, w = gray.shape
+                y1, y2 = int(h * 0.25), int(h * 0.75)
+                x1, x2 = int(w * 0.25), int(w * 0.75)
+                center = gray[y1:y2, x1:x2]
 
-        frame_meta["sampled_frames"] = len(center_sharpness)
-        evidence.append({
-            "title": "Video Stream & Keyframes Inspected",
-            "detail": (
-                f"Decoded {width}×{height} video ({duration_sec}s, {round(fps, 1)} FPS) "
-                f"and sampled {len(center_sharpness)} keyframes."
-            ),
-            "severity": "info",
-            "source": "video_frames",
-        })
+                lap_center = float(cv2.Laplacian(center, cv2.CV_64F).var()) if center.size else 0.0
+                lap_full = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+                center_sharpness.append(lap_center)
+                border_sharpness.append(max(0.1, lap_full))
 
-        if center_sharpness and border_sharpness:
-            avg_c = float(np.mean(center_sharpness))
-            avg_b = float(np.mean(border_sharpness))
-            ratio = avg_c / max(1.0, avg_b)
-            frame_meta["center_to_frame_sharpness_ratio"] = round(ratio, 2)
-            # Extreme over-smoothing in central face zone vs crisp background or vice versa
-            if ratio < 0.35 or ratio > 3.2:
-                score += 24
-                evidence.append({
-                    "title": "Subject-to-Background Sharpness Mismatch",
-                    "detail": (
-                        f"Central subject sharpness differs sharply from surrounding frame texture (ratio {ratio:.2f}), "
-                        "which can occur in face-swap blending or heavy beauty filters."
-                    ),
-                    "severity": "warning",
-                    "source": "frame_forensics",
-                })
+                if lap_full > best_sharp_val:
+                    best_sharp_val = lap_full
+                    ok_enc, enc_buf = cv2.imencode(".jpg", frame)
+                    if ok_enc:
+                        best_frame_jpeg = enc_buf.tobytes()
 
-        if len(frame_hist_deltas) >= 3:
-            jitter = float(np.std(frame_hist_deltas))
-            frame_meta["temporal_delta_std"] = round(jitter, 2)
-            if jitter > 28.0:
-                score += 18
-                evidence.append({
-                    "title": "Temporal Frame Instability Detected",
-                    "detail": "Large abrupt luminance/pixel shifts across sampled keyframes (possible splicing or frame synthesis artifacts).",
-                    "severity": "warning",
-                    "source": "frame_forensics",
-                })
+                if prev_gray is not None and prev_gray.shape == gray.shape:
+                    diff = float(np.mean(np.abs(gray.astype(np.float32) - prev_gray.astype(np.float32))))
+                    frame_hist_deltas.append(diff)
+                prev_gray = gray
 
-    finally:
-        if tmp_path and tmp_path.exists():
-            tmp_path.unlink(missing_ok=True)
+            cap.release()
+
+            frame_meta["sampled_frames"] = len(center_sharpness)
+            evidence.append({
+                "title": "Video Stream & Keyframes Inspected",
+                "detail": (
+                    f"Decoded {width}×{height} video ({duration_sec}s, {round(fps, 1)} FPS) "
+                    f"and sampled {len(center_sharpness)} keyframes."
+                ),
+                "severity": "info",
+                "source": "video_frames",
+            })
+
+            if center_sharpness and border_sharpness:
+                avg_c = float(np.mean(center_sharpness))
+                avg_b = float(np.mean(border_sharpness))
+                ratio = avg_c / max(1.0, avg_b)
+                frame_meta["center_to_frame_sharpness_ratio"] = round(ratio, 2)
+                if ratio < 0.35 or ratio > 3.2:
+                    score += 24
+                    evidence.append({
+                        "title": "Subject-to-Background Sharpness Mismatch",
+                        "detail": (
+                            f"Central subject sharpness differs sharply from surrounding frame texture (ratio {ratio:.2f}), "
+                            "which can occur in face-swap blending or heavy beauty filters."
+                        ),
+                        "severity": "warning",
+                        "source": "frame_forensics",
+                    })
+
+            if len(frame_hist_deltas) >= 3:
+                jitter = float(np.std(frame_hist_deltas))
+                frame_meta["temporal_delta_std"] = round(jitter, 2)
+                if jitter > 28.0:
+                    score += 18
+                    evidence.append({
+                        "title": "Temporal Frame Instability Detected",
+                        "detail": "Large abrupt luminance/pixel shifts across sampled keyframes (possible splicing or frame synthesis artifacts).",
+                        "severity": "warning",
+                        "source": "frame_forensics",
+                    })
+        finally:
+            if tmp_path and tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
 
     # 3. Optional Ollama Vision analysis on best extracted keyframe
     if use_ollama and best_frame_jpeg:

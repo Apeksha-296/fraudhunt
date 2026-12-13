@@ -10,8 +10,13 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal
 
-import cv2
-import numpy as np
+try:
+    import cv2
+    import numpy as np
+except Exception:  # pragma: no cover - optional in serverless deploy
+    cv2 = None  # type: ignore[assignment]
+    np = None  # type: ignore[assignment]
+
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from PIL import Image, ImageDraw
@@ -174,7 +179,9 @@ def _generate_demo_pdf_bytes() -> bytes:
 
 
 def _generate_demo_avi_bytes() -> bytes:
-    """Create a tiny valid AVI video clip with OpenCV for the demo video/deepfake cue scan."""
+    """Create a tiny valid AVI video clip (or minimal RIFF container in slim cloud deploy) for demo."""
+    if cv2 is None or np is None:
+        return b"RIFF\x24\x00\x00\x00AVI LIST\x10\x00\x00\x00hdrlavih\x00\x00\x00\x00synthesia!"
     tmp = tempfile.NamedTemporaryFile(suffix=".avi", delete=False)
     tmp_path = Path(tmp.name)
     tmp.close()
@@ -216,7 +223,7 @@ def health_status() -> dict[str, Any]:
             "rapidocr_onnx": ocr_caps["rapidocr_available"],
             "scanned_pdf_ocr": ocr_caps["scanned_pdf_ocr_available"],
             "tesseract_ocr": bool(find_tesseract_binary()),
-            "opencv_qr_video": True,
+            "opencv_qr_video": cv2 is not None,
             "ffmpeg_available": bool(shutil.which("ffmpeg")),
             "google_safe_browsing": bool(settings.google_safe_browsing_api_key),
             "google_web_risk": bool(settings.google_web_risk_api_key),
