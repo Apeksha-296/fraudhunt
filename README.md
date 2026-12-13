@@ -2,6 +2,8 @@
 
 FraudHunt is a lightweight, full-width, privacy-conscious cybersecurity web application that helps everyday users detect scams across **9 channels** using modular AI agents, local **Ollama** inference, offline **RapidOCR**, document/media parsers, and a context-aware **FraudHunt AI Chatbot** with dedicated PDF, TXT, and JSON chat exports.
 
+**Live demo:** [fraudhunt.vercel.app](https://fraudhunt.vercel.app)
+
 ---
 
 ## Project Structure
